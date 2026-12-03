@@ -19,8 +19,8 @@ use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Expression;
 use PhpParser\NodeFinder;
 use PHPStan\Reflection\ExtendedMethodReflection;
+use PHPStan\Reflection\ParameterReflection;
 use Rector\Contract\Rector\ConfigurableRectorInterface;
-use Rector\NodeAnalyzer\ArgsAnalyzer;
 use Rector\Rector\AbstractRector;
 use Rector\Reflection\ReflectionResolver;
 use Rector\ValueObject\MethodName;
@@ -38,7 +38,6 @@ final class RemoveParentConstructorArgumentRector extends AbstractRector impleme
     private array $configurations = [];
 
     public function __construct(
-        private readonly ArgsAnalyzer $argsAnalyzer,
         private readonly ReflectionResolver $reflectionResolver
     ) {}
 
@@ -96,22 +95,21 @@ final class RemoveParentConstructorArgumentRector extends AbstractRector impleme
         }
 
         $parentClass = $parentConstructor->getDeclaringClass()->getName();
-        $isNamedCall = $this->argsAnalyzer->hasNamedArg($parentCall->getArgs());
-        if (!$isNamedCall && !$this->hasMoreArgsThanAccepted($parentCall, $parentConstructor)) {
-            return null;
-        }
-
         $args = $parentCall->getArgs();
+        $positionalArgsCount = $this->countPositionalArgs($parentCall);
+        $matchesByPosition = !$this->fitsConstructor($parentCall, $parentConstructor);
         $removedArgs = [];
         foreach ($this->configurations as $configuration) {
             if ($parentClass !== $configuration->getParentClass()) {
                 continue;
             }
 
-            $index = $isNamedCall
-                ? $this->findNamedArgIndex($parentCall, $configuration->getArgumentName())
-                : $configuration->getPosition();
-            if ($index === null || !isset($args[$index])) {
+            $index = $this->findNamedArgIndex($parentCall, $configuration->getArgumentName());
+            if ($index === null && $matchesByPosition && $configuration->getPosition() < $positionalArgsCount) {
+                $index = $configuration->getPosition();
+            }
+
+            if ($index === null) {
                 continue;
             }
 
@@ -152,17 +150,48 @@ final class RemoveParentConstructorArgumentRector extends AbstractRector impleme
         return false;
     }
 
-    private function hasMoreArgsThanAccepted(
+    private function countPositionalArgs(StaticCall $parentCall): int
+    {
+        $count = 0;
+        foreach ($parentCall->getArgs() as $arg) {
+            if ($arg->name !== null) {
+                break;
+            }
+
+            ++$count;
+        }
+
+        return $count;
+    }
+
+    private function fitsConstructor(
         StaticCall $parentCall,
         ExtendedMethodReflection $parentConstructor
     ): bool {
         foreach ($parentConstructor->getVariants() as $variant) {
-            if ($variant->isVariadic() || count($parentCall->args) <= count($variant->getParameters())) {
-                return false;
+            if ($variant->isVariadic()) {
+                return true;
             }
+
+            $parameters = $variant->getParameters();
+            if (count($parentCall->getArgs()) > count($parameters)) {
+                continue;
+            }
+
+            $parameterNames = array_map(
+                static fn (ParameterReflection $parameter): string => $parameter->getName(),
+                $parameters
+            );
+            foreach ($parentCall->getArgs() as $arg) {
+                if ($arg->name !== null && !in_array($arg->name->toString(), $parameterNames, true)) {
+                    continue 2;
+                }
+            }
+
+            return true;
         }
 
-        return true;
+        return false;
     }
 
     private function findNamedArgIndex(
@@ -231,10 +260,5 @@ final class RemoveParentConstructorArgumentRector extends AbstractRector impleme
     public function configure(array $configuration): void
     {
         $this->configurations = $configuration;
-
-        usort(
-            $this->configurations,
-            static fn (RemoveParentConstructorArgumentConfiguration $a, RemoveParentConstructorArgumentConfiguration $b): int => $b->getPosition() <=> $a->getPosition()
-        );
     }
 }

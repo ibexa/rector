@@ -4,9 +4,9 @@ use Ibexa\Bundle\RepositoryInstaller\Installer\CoreInstaller;
 
 final class InstallerWithUnpackedArguments extends CoreInstaller
 {
-    public function __construct(mixed ...$args)
+    public function __construct(object $db, object $schemaBuilder, mixed ...$rest)
     {
-        parent::__construct(...$args);
+        parent::__construct($db, $schemaBuilder, ...$rest);
     }
 }
 

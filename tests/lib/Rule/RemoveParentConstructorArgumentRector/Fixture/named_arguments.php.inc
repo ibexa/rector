@@ -7,10 +7,10 @@ final class InstallerWithNamedArguments extends CoreInstaller
     public function __construct(object $db, object $schemaBuilder, ?object $taggedMigrationsRunner = null)
     {
         parent::__construct(
-            db: $db,
-            schemaBuilder: $schemaBuilder,
+            taggedMigrationsRunner: $taggedMigrationsRunner,
             doctrineMigrationsEnabled: true,
-            taggedMigrationsRunner: $taggedMigrationsRunner
+            db: $db,
+            schemaBuilder: $schemaBuilder
         );
     }
 }
@@ -26,8 +26,8 @@ final class InstallerWithNamedArguments extends CoreInstaller
     public function __construct(object $db, ?object $taggedMigrationsRunner = null)
     {
         parent::__construct(
-            db: $db,
-            taggedMigrationsRunner: $taggedMigrationsRunner
+            taggedMigrationsRunner: $taggedMigrationsRunner,
+            db: $db
         );
     }
 }
